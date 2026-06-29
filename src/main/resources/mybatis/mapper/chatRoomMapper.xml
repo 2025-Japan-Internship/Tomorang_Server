@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="kr.hs.after.Tomorang.DAO.chatRoomDAO">
+
+    <!-- Result Map -->
+    <resultMap id="chatRoomResultMap" type="kr.hs.after.Tomorang.model.chatRoom">
+        <id property="id" column="id"/>
+        <result property="roomId" column="room_id"/>
+        <result property="user1" column="user1"/>
+        <result property="user2" column="user2"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <!-- 채팅방 저장 -->
+    <insert id="insert" parameterType="kr.hs.after.Tomorang.model.chatRoom"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO chat_rooms (room_id, user1, user2, created_at)
+        VALUES (#{roomId}, #{user1}, #{user2},
+        #{createdAt, jdbcType=TIMESTAMP})
+    </insert>
+
+    <!-- 채팅방 ID로 조회 -->
+    <select id="findByRoomId" resultMap="chatRoomResultMap">
+        SELECT id, room_id, user1, user2, created_at
+        FROM chat_rooms
+        WHERE room_id = #{roomId}
+    </select>
+
+    <!-- 두 사용자 간의 채팅방 찾기 (순서 무관) -->
+    <select id="findByUsers" resultMap="chatRoomResultMap">
+        SELECT id, room_id, user1, user2, created_at
+        FROM chat_rooms
+        WHERE (user1 = #{user1} AND user2 = #{user2})
+        OR (user1 = #{user2} AND user2 = #{user1})
+        LIMIT 1
+    </select>
+
+    <!-- 내가 참여한 채팅방 전체 (최신 메시지 기준 정렬) -->
+    <select id="findRoomsByUser" resultMap="chatRoomResultMap">
+        SELECT cr.id, cr.room_id, cr.user1, cr.user2, cr.created_at
+        FROM chat_rooms cr
+        WHERE cr.user1 = #{userId} OR cr.user2 = #{userId}
+        ORDER BY (
+            SELECT MAX(cm.timestamp)
+            FROM chat_messages cm
+            WHERE cm.room_id = cr.room_id
+        ) DESC
+    </select>
+
+    <!-- 두 사용자 간 예약→게시글 컨텍스트 (확정 예약 우선, 최신순). postId는 숫자 게시글 ID -->
+    <select id="findRoomContext" resultType="kr.hs.after.Tomorang.DTO.roomContextDTO">
+        SELECT r.id      AS reservationId,
+               p.post_id AS postId,
+               p.title   AS postTitle,
+               (SELECT image_url FROM post_images
+                 WHERE post_id = p.post_id ORDER BY image_id ASC LIMIT 1) AS thumbnailUrl
+        FROM   reservations r
+               JOIN posts p ON r.post_id = p.post_id
+        WHERE  (r.member_id = #{user1} AND p.user_id = #{user2})
+            OR (r.member_id = #{user2} AND p.user_id = #{user1})
+        ORDER BY (r.status = 'CONFIRMED') DESC, r.created_at DESC
+        LIMIT 1
+    </select>
+
+</mapper>

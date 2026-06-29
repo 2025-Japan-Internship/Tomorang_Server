@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="kr.hs.after.Tomorang.DAO.post.postDAO">
+
+    <!-- ===================== Result Map =====================
+         map-underscore-to-camel-case=true 가 켜져 있어 snake_case 컬럼이
+         snake_case DTO 필드(post_id 등)에 자동 매핑되지 않으므로 명시적으로 매핑함 -->
+    <resultMap id="postResultMap" type="kr.hs.after.Tomorang.DTO.post.postDTO">
+        <id     column="post_id"          property="post_id"/>
+        <result column="user_id"          property="user_id"/>
+        <result column="title"            property="title"/>
+        <result column="subtitle"         property="subtitle"/>
+        <result column="price"            property="price"/>
+        <result column="discount_rate"    property="discount_rate"/>
+        <result column="duration"         property="duration"/>
+        <result column="max_participants" property="max_participants"/>
+        <result column="rating"           property="rating"/>
+        <result column="review_count"     property="review_count"/>
+        <result column="like_count"       property="like_count"/>
+        <result column="city_name"        property="city_name"/>
+        <result column="country"          property="country"/>
+        <result column="lat"              property="lat"/>
+        <result column="lng"              property="lng"/>
+        <result column="created_at"       property="createdAt"/>
+        <result column="updated_at"       property="updatedAt"/>
+        <result column="course_additional_description" property="courseAdditionalDescription"/>
+    </resultMap>
+
+    <insert id="postInsert" useGeneratedKeys="true" keyProperty="post_id">
+        INSERT INTO posts (
+        user_id, title, subtitle, price, discount_rate, duration,
+        max_participants, rating, review_count, like_count,
+        city_name, country, lat, lng, course_additional_description
+        )
+        VALUES (
+        #{user_id}, #{title}, #{subtitle}, #{price}, #{discount_rate}, #{duration},
+        #{max_participants}, #{rating}, #{review_count}, #{like_count},
+        #{city_name}, #{country}, #{lat}, #{lng}, #{courseAdditionalDescription}
+        )
+    </insert>
+
+    <insert id="insertPostImage">
+        INSERT INTO post_images (post_id, image_url)
+        VALUES (#{post_id}, #{url})
+    </insert>
+
+    <insert id="insertPostContent">
+        INSERT INTO post_contents (post_id, content_type, content_value, sequence)
+        VALUES (#{post_id}, #{content.type}, #{content.value}, #{content.sequence})
+    </insert>
+
+    <insert id="insertPostTag">
+        INSERT INTO post_tags (post_id, lang_code, tag_name)
+        VALUES (#{post_id}, #{tag.langCode}, #{tag.tagName})
+    </insert>
+
+    <insert id="insertPostSchedule" useGeneratedKeys="true" keyProperty="scheduleId">
+        INSERT INTO post_schedules (post_id, available_date)
+        VALUES (#{postId}, #{date})
+    </insert>
+
+    <insert id="insertTimeSlot">
+        INSERT INTO time_slots (slot_id, schedule_id, available_time, status, max_capacity, booked_count)
+        VALUES (#{slot.id}, #{scheduleId}, #{slot.time}, #{slot.status},
+                IF(#{slot.maxCapacity} > 0, #{slot.maxCapacity}, 10), 0)
+    </insert>
+
+    <!-- 통합 검색 (키워드·도시·국가·가이드ID 모두 선택 파라미터) -->
+    <select id="selectPosts" resultMap="postResultMap">
+        SELECT DISTINCT
+               p.post_id, p.user_id, p.title, p.subtitle, p.price, p.discount_rate,
+               p.duration, p.max_participants, p.rating, p.review_count,
+               COALESCE(w.cnt, 0) AS like_count,
+               p.city_name, p.country, p.lat, p.lng,
+               p.created_at, p.updated_at, p.course_additional_description
+        FROM   posts p
+               LEFT JOIN post_tags t ON p.post_id = t.post_id
+               LEFT JOIN (SELECT post_id, COUNT(*) AS cnt FROM wishlists GROUP BY post_id) w
+                         ON p.post_id = w.post_id
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (p.title    LIKE CONCAT('%', #{keyword}, '%')
+                  OR p.subtitle LIKE CONCAT('%', #{keyword}, '%')
+                  OR t.tag_name LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="city != null and city != ''">
+                AND p.city_name = #{city}
+            </if>
+            <if test="country != null and country != ''">
+                AND p.country = #{country}
+            </if>
+            <if test="userId != null and userId != ''">
+                AND p.user_id = #{userId}
+            </if>
+            <!-- 로그인 사용자(viewerId)가 숨긴 작성자의 글 제외.
+                 본인 글은 본인을 숨길 수 없으므로 절대 제외되지 않음 -->
+            <if test="viewerId != null and viewerId != ''">
+                AND p.user_id NOT IN (
+                    SELECT hidden_user_id FROM hidden_user WHERE hider_id = #{viewerId}
+                )
+            </if>
+        </where>
+        ORDER BY p.post_id DESC
+    </select>
+
+    <!-- 게시물 단건 조회 (like_count = 찜 수 COUNT) -->
+    <select id="selectPostById" resultMap="postResultMap">
+        SELECT p.post_id, p.user_id, p.title, p.subtitle, p.price, p.discount_rate, p.duration,
+               p.max_participants, p.rating, p.review_count,
+               COALESCE(w.cnt, 0) AS like_count,
+               p.city_name, p.country, p.lat, p.lng, p.created_at, p.updated_at,
+               p.course_additional_description
+        FROM posts p
+             LEFT JOIN (SELECT post_id, COUNT(*) AS cnt FROM wishlists GROUP BY post_id) w
+                       ON p.post_id = w.post_id
+        WHERE p.post_id = #{postId}
+    </select>
+
+    <!-- 게시물 수정 (스칼라 필드만; 이미지/블록/일정은 별도) -->
+    <update id="updatePost">
+        UPDATE posts
+        SET title            = #{title},
+            subtitle         = #{subtitle},
+            price            = #{price},
+            discount_rate    = #{discount_rate},
+            duration         = #{duration},
+            max_participants = #{max_participants},
+            city_name        = #{city_name},
+            country          = #{country},
+            lat              = #{lat},
+            lng              = #{lng},
+            course_additional_description = #{courseAdditionalDescription},
+            updated_at       = NOW()
+        WHERE post_id = #{post_id}
+    </update>
+
+    <!-- 게시물 삭제: FK 자식부터 정리 -->
+    <delete id="deleteReviewLikesByPost">
+        DELETE FROM review_likes WHERE review_id IN (SELECT id FROM reviews WHERE post_id = #{postId})
+    </delete>
+    <delete id="deleteReviewImagesByPost">
+        DELETE FROM review_images WHERE review_id IN (SELECT id FROM reviews WHERE post_id = #{postId})
+    </delete>
+    <delete id="deleteReviewsByPost">
+        DELETE FROM reviews WHERE post_id = #{postId}
+    </delete>
+    <delete id="deleteReservationsByPost">
+        DELETE FROM reservations WHERE post_id = #{postId}
+    </delete>
+    <delete id="deleteWishlistsByPost">
+        DELETE FROM wishlists WHERE post_id = #{postId}
+    </delete>
+    <!-- posts 삭제 → post_images/post_contents/post_tags/post_schedules(+time_slots)는 ON DELETE CASCADE -->
+    <delete id="deletePostById">
+        DELETE FROM posts WHERE post_id = #{postId}
+    </delete>
+
+    <!-- 코스 이미지 목록 -->
+    <select id="selectPostImages" resultType="String">
+        SELECT image_url FROM post_images WHERE post_id = #{postId} ORDER BY image_id ASC
+    </select>
+
+    <!-- 본문 콘텐츠 블록 -->
+    <select id="selectPostContents" resultType="kr.hs.after.Tomorang.DTO.post.contentBlockDTO">
+        SELECT content_type AS type, content_value AS value, sequence
+        FROM post_contents
+        WHERE post_id = #{postId}
+        ORDER BY sequence ASC
+    </select>
+
+    <!-- 다국어 태그 -->
+    <select id="selectPostTags" resultType="kr.hs.after.Tomorang.DTO.post.tagDTO">
+        SELECT lang_code AS langCode, tag_name AS tagName
+        FROM post_tags
+        WHERE post_id = #{postId}
+    </select>
+
+    <!-- 일정 목록 -->
+    <select id="selectSchedulesByPostId" resultType="kr.hs.after.Tomorang.DTO.post.scheduleDTO">
+        SELECT schedule_id AS scheduleId, available_date AS date
+        FROM post_schedules
+        WHERE post_id = #{postId}
+        ORDER BY available_date ASC
+    </select>
+
+    <!-- 타임슬롯 목록 -->
+    <select id="selectTimeSlotsByScheduleId" resultType="kr.hs.after.Tomorang.DTO.post.timeSlotDTO">
+        SELECT slot_id       AS id,
+               available_time AS time,
+               status,
+               max_capacity   AS maxCapacity,
+               booked_count   AS bookedCount
+        FROM time_slots
+        WHERE schedule_id = #{scheduleId}
+        ORDER BY available_time ASC
+    </select>
+
+</mapper>
